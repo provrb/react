@@ -1,128 +1,118 @@
-# React (acronym)
-_This project has a write-up with it. View it [here](https://provrb.github.io/Logicgate-Rootkit/)_
+<div align="center">
+  <h1>REACT</h1>
+  <b>A Windows red-team research framework for studying EDR evasion, privilege escalation, and encrypted command-and-control.</b>
+  <p><em>Remote Elevation and Persistence Access Control Technique. A from-scratch look at how Windows malware hides from security tools, escalates to the highest privilege on the system, and talks to a control server over an encrypted channel.</em></p>
 
-React, Remote Elevation and Persistence Access Control Technique,
-is a user-mode RAT rootkit that elevates to Trusted Installer privileges by using DLL hijacking
-and a System32 mock directory. Requests over sockets to and from remote hosts are encrypted using RSA
-to obfuscate reverse engineering and anti-viruses monitoring network traffic. Commands can be sent from
-the command-and-control server to remote hosts, these commands will be performed on the clients machine.
-- Includes ransomware functionality. Encrypt files using uniquely generated 2048 RSA bit keys
-for each client, and save them in a JSON file with the client machine GUID as the key index.
-    
-# Installing
-How to install the source code for the project in a couple different ways.
+  <img src="https://img.shields.io/badge/platform-Windows%20x64-blue" alt="Platform">
+  <img src="https://img.shields.io/badge/language-C%2B%2B%20%7C%20MASM-blue" alt="Language">
+  <img src="https://img.shields.io/badge/crypto-OpenSSL-green" alt="Crypto">
+  <img src="https://img.shields.io/badge/license-MIT-purple" alt="License">
 
-### Using GitHub.com Website
-To install the source using the GitHub website, simply visit the repository link (https://github.com/provrb/Logicgate-Rootkit)
-and click the green 'Code' button at the top of the page, afterwards click 'Download ZIP'. Your download should be started.
-Once downloaded as a ZIP, unpack the folder 'Logicgate-Rootkit' to a spot on your computer. You now have 
-downloaded the source code for the project. 
+  <a href="#about">About</a>
+  ·
+  <a href="https://provrb.github.io/Logicgate-Rootkit/">Write-up</a>
+  ·
+  <a href="#what-it-does">Techniques</a>
+  ·
+  <a href="#how-the-pieces-fit-together">Architecture</a>
+  ·
+  <a href="#ethical-use">Ethical Use</a>
+</div>
 
-### Using the Command Line
-To install using the command line, Firstly open your terminal or command prompt
-and navigate to a path somewhere on your computer where you would like to save the source code.
-Afterwards, simply clone the repository using this link. https://github.com/provrb/Logicgate-Rootkit.git 
-You can run the command below to do this.
+> **Read this first**
+> REACT is offensive-security research code. I wrote it and tested it only in an isolated lab I own, to learn how these techniques work. It is not packaged or obfuscated for real delivery, and it is not meant for use against any system you do not own. See [Ethical Use](#ethical-use).
+
+## Table of Contents
+
+- [About](#about)
+- [Start with the write-up](#start-with-the-write-up)
+- [What it does](#what-it-does)
+- [How the pieces fit together](#how-the-pieces-fit-together)
+- [Building](#building)
+- [How a defender catches it](#how-a-defender-catches-it)
+- [Ethical Use](#ethical-use)
+
+## About
+
+REACT is a research project I built in C++ to learn how Windows malware actually works at a low level. I wanted to understand the techniques by building them and getting them to run, not just by reading about them.
+
+There are two parts. A **client DLL** runs on the target, and a **command-and-control server** sends it commands. The client starts as a normal user and works its way up to TrustedInstaller, the highest practical privilege on Windows. It avoids the usual Windows API calls that antivirus and EDR products watch, and everything it sends to the server is encrypted.
+
+I picked each technique in here because it taught me something specific, such as how the PE file format lays out its exports, or how Windows turns an API call into a kernel syscall. The goal was never a usable tool. It was to understand the whole chain well enough to explain how a defender would stop each step.
+
+## Start with the write-up
+
+This was my first long-form technical write-up, and it is the best way into the project. It walks through the design, the problems I hit and how I worked them out in x64dbg, why each technique works, and how a user or a defender can spot and block each step.
+
+**[Read the full write-up here.](https://provrb.github.io/Logicgate-Rootkit/)**
+
+## What it does
+
+Each of these is built by hand, not pulled from a library.
+
+**Direct syscalls.** Security tools watch the Windows API by hooking the functions inside `ntdll`. REACT skips those functions. It runs the `syscall` instruction itself from a small piece of hand-written assembly (`Syscalls.asm`), so the call goes straight to the kernel and the userland hooks never see it.
+
+**Finding the syscall number at runtime.** Every `Nt*` function has a number the kernel uses to identify it, and that number changes between Windows versions. REACT reads `ntdll` in memory, finds each function, and scans the start of it for the `mov eax, <number>` instruction to pull the number out live. That keeps it working across Windows builds instead of hard-coding values.
+
+**Resolving functions by hand.** Instead of calling `GetModuleHandle` and `GetProcAddress`, which leave a trail, REACT walks the list of loaded modules in the Process Environment Block and parses the PE export table itself to find the address of a function. Nothing sensitive ends up in the import table for an analyst to read.
+
+**Hiding its strings.** Every sensitive function name and path is wrapped in a `HIDE()` macro, so they are not sitting in plaintext in the file where a quick `strings` scan would find them.
+
+**Getting past UAC.** The client DLL pretends to be Windows' own `mlang.dll` by forwarding its exports, and gets loaded by `ComputerDefaults.exe`, a trusted program that elevates on its own. Paired with a fake System32 directory, this runs the payload at high integrity without a UAC prompt.
+
+**Stealing a token.** Using the direct-syscall layer, the client opens `winlogon.exe` and copies its SYSTEM token, then starts the TrustedInstaller service and copies its token too, ending up with the highest privilege Windows hands out.
+
+**Staying out of analysis.** It checks the debugger flag in the PEB and does a basic check for whether it is running in a virtual machine, so it is harder to study in a sandbox.
+
+**Encrypted control channel.** The client and server trade RSA-2048 public keys and agree on an AES-256 session key, so every command and reply is encrypted (OpenSSL). The server saves each client's keys by machine GUID, so a client that reconnects keeps the same identity.
+
+**Moving the server without touching the client.** Before connecting, the client asks a UDP endpoint where the live server is. That way the server's address and port can change without rebuilding the client.
+
+**Ransomware module.** To follow the attack all the way through, the client can encrypt files with an AES key that is itself locked by a unique RSA-2048 keypair, stored on the server by machine GUID. It is here to show how ransomware handles its keys, nothing more. See [Ethical Use](#ethical-use).
+
+## How the pieces fit together
 
 ```
-git clone https://github.com/provrb/Logicgate-Rootkit.git
+                 UDP: client asks "where is the server right now?"
+   Client DLL  ===========================================>  C2 Server
+ (mlang proxy)                                               (ServerInterface)
+      |                                                             |
+      |   TCP: trade RSA-2048 keys, then an AES-256 session         |
+      |        encrypted commands, replies, and file transfer       |
+      |                                                             |
+      v                                                             v
+ ProcessManager        LGCrypto            NetworkManager     per-client state
+ (syscalls, tokens,   (RSA and AES        (handles data        (JSON, saved by
+  PEB walk, numbers)   via OpenSSL)        bigger than the      machine GUID)
+                                           TCP packet size)
 ```
 
-Finally, the source code should be saved in a folder 'Logicgate-Rootkit' to the path 
-you were located in your command prompt.
+- **`ProcessManager`** does the syscalls, token work, PEB and PE parsing, and anti-analysis checks.
+- **`LGCrypto`** generates the RSA keypairs and AES keys and does the encryption.
+- **`NetworkManager`** handles the sockets, and splits up data too big for one TCP packet.
+- **`Client`** and **`ServerInterface`** are the two ends of the control channel.
+- **`Syscalls.asm`** and **`Helpers.asm`** are the hand-written syscall stubs.
 
-# Building
-Instructions for building the client DLL and server executable with Visual Studio only.
+## Building
 
-**Visual Studio is recommended when building. This application has only ever been built with Visual Studio.**
+You need Windows and Visual Studio. The project uses MSVC, MASM, and the Windows SDK.
 
-### Using Visual Studio
-With the source code for the project downloaded, open the 'DLL.sln' file.
-This should load the project solution. Afterwards, choose your configuration,
-either 'Client' or 'Server', and then navigate to Build -> Build Solution.
+1. Open `DLL.sln` in Visual Studio.
+2. Pick a configuration. **Client** builds the payload DLL, and **Server** builds the control executable.
+3. Go to Build, then Build Solution.
 
-If you built the CLIENT configuration, the client DLL will be located in 'out/x64/Client/'
-If you built the SERVER configuration, the server executable will be located in 'out/x64/Server/'
+The client ends up in `out/x64/Client/` and the server in `out/x64/Server/`. Server settings such as the ports and DDNS live in `ServerInterface.h` and `ServerMain.cpp`.
 
-# Runnning
-Instructions for running the client DLL and the server executable
+## How a defender catches it
 
-### Client DLL
-Since the Client DLL was meant to be shipped taking advantage of ComputerDefaults.exe,
-this DLL is meant to be loaded by ComputerDefaults.exe.
+I built REACT to make the defender's side clearer, not harder, and the write-up has a full section on it. The short version:
 
-Take a copy of this executable at 'C:\Windows\System32\ComputerDefaults.exe'.
-Place this copy in the same directory as your Client DLL. **Do NOT rename this file, otherwise it won't be 
-recognized and loaded by the executable'**.
-Once the two are in the same directory, you can run ComputerDefaults.exe.
+- **Sideloading and fake directories.** Watch for DLLs loaded from odd paths by programs that elevate on their own, and check signatures and load paths.
+- **Direct syscalls.** Userland hooks miss these, so you have to watch from the kernel instead, using ETW and kernel callbacks, and look for call stacks that do not add up.
+- **Token theft.** Watch for a process opening `winlogon.exe` or copying a TrustedInstaller token when it has no reason to.
 
-### Server EXE
-**Important: You must port-forward the ports you create the server with in ServerMain.cpp**
+## Ethical Use
 
-The server is much more simple to run. As it is an executable, you can simply build it,
-and run the Server.exe file. The TCP server will be created on your defined port, default 5454,
-and will also be listening for UDP messages on port 4820. 
+I wrote this for research and tested it only in isolated labs I own. It demonstrates privilege escalation, DLL hijacking, EDR evasion, and remote access so that engineers and defenders can understand these techniques and stop them.
 
-# Configuration
-Instructions on configuring the server, and commands such as TCP port, TCP ddns to use, etc..
-**Important: To run the server, you must port-forward the ports defined in the creation of any server.**
-
-You can configure server settings the TCP server will follow by modifying m_Config in ServerInterface.h.
-The config will look something like
-
-```c++
-struct {
-    std::string serverStatePath      
-    std::string serverStateFilename  
-    std::string serverStateFullPath  
-    std::string serverConfigPath     
-    std::string serverConfigFilename 
-    std::string serverConfigFilePath 
-    std::string domainName         
-    const UINT  maxConnections        
-    long        TCPPort               
-    long        UDPPort              
-    const UINT  keepAliveIntervalMs     
-    const UINT  keepAliveTimeoutMs    
-} m_Config;
-```
-
-### Config Values Meaning
-```
-serverStatePath:      The path to save the JSON file containing information about the server, created on startup, and used by the server.
-serverStateFilename:  The name of the JSON file to save server info.
-serverStateFullPath:  Do not modify unless you know what you are doing.
-serverConfigPath:     WIP. Reserved.
-serverConfigFilename: WIP. Reserved.
-serverConfigFilePath: Do not modify unless you know what you are doing.
-domainName:           Reference to DNS_NAME in Client.h. Do not modify.
-                      - To modify, instead change the DNS_NAME variable in Client.h to
-                        your desired DNS. You can set a free DNS up with no-ip.com!
-maxConnections:       The max amount of connections the TCP server can have at once
-TCPPort:              Read only. TCP port that you created the TCP server with.
-                      - You can customize the TCP port you run the server with
-                        by providing different arguments to the ServerInterface constructor
-                        in ServerMain.cpp!
-UDPPort:              Read only. UDP port that you are listening on and created the server with.
-                      - You can customize the UDP port you run the server with
-                        by providing different arguments to the ServerInterface constructor
-                        in ServerMain.cpp!
-keepAliveIntervalMs:  How often to send keep-alive packets to your clients to prevent them from disconnecting.
-keepAliveTimeoutMs:   The time to wait for a keep-alive packet to be echo'd from the client before concluding a dead client.
-```
-
-# Commands
-Descriptions on commands you can perform on remote hosts.
-
-# Ethical Concerns
-This project was made to demonstrate privilege escalation, DLL hijacking, and remote access
-techniques. 
-
-While this project is released under the MIT license, executing or misusing
-this Software can lead to severe legal consequences. This Software is intended solely for
-educational purposes, research, and was tested in secure, controlled environments. 
-
-The Software should **never** be used for malicious purposes. Deploying the Software on unauthorized
-systems without consent is illegal and unethical. The author holds no responsibility
-for any damages caused by the use of this Software on unauthorized systems, or in environments
-where explicit permission from the system owner has not been granted.
+Do not run this, or anything built from it, on a system you do not own or have written permission to test. Using it on systems that are not yours is illegal. I take no responsibility for misuse. Released under the MIT License.
