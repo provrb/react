@@ -1,5 +1,5 @@
 
-# 'REACT' a user-mode rootkit, RAT, and ransomware
+# Building REACT: a user-mode privilege-escalation and C2 research project
 
 _Disclaimer: This project was made for educational and ethical purposes. This article was written
 to inform computer users, Software Engineers, Cybersecurity Analysts, and others about how someone can exploit 
@@ -69,8 +69,8 @@ Since my packets are 8kb in size, RSA won't work to encrypt them, so a much more
 
 An RSA key pair is generated when the server starts, these will be the encryption keys for the session. An AES key is
 generated each time a client connects on the server. On the client, another RSA key pair is generated. Once connected,
-the client and server handshake to exchange information such as the clients RSA public key, the servers RSA public key and finally
-the AES key which is sent from the server, encrypted with the clients public key, and then decrypted by the client with its private key.
+the client and server handshake to exchange information such as the client's RSA public key, the server's RSA public key and finally
+the AES key which is sent from the server, encrypted with the client's public key, and then decrypted by the client with its private key.
 AES is particularly useful for sending encrypted requests and encrypting files as there are no size limitations.
 This approach is called hybrid encryption, the process of combining asymmetrical encryption algorithm RSA, and symmetrical
 encryption algorithm AES to securely protect data as well as secret keys. This approach is especially useful when encrypting files.
@@ -164,15 +164,15 @@ which is one way to attempt to evade AVs. Afterwards, I got started on trying to
 In Windows, there is a built-in account known as SYSTEM or LocalSystem. This account is used by the operating system and
 services which require higher privileges to manage important resources and processes. Luckily for threat-actors
 but unlucky for users, these privileges aren't too difficult to obtain and can allow a program to execute malicious instructions
-with these obtained privileges. By using my amazing and totally convenient procutils library, I was able to obtain a "token" to 
+with these obtained privileges. By using my procutils library, I was able to obtain a "token" to 
 acquire these SYSTEM privileges. With this token, I can open and perform commands in the LocalSystem context. To obtain this token
 we first got to take advantage of a process running with SYSTEM permissions. A known process in this category is winlogon.exe. 
 This application is responsible for handling the login or logoff of a user, and securely authenticating said users. Winlogon.exe is
-also used for handling the secure attention sequence, (pressing CTRL + ALT + DEL). One reason why this process is also to exploit
-is because it runs at startup, runs all the time, and runs before the user logs in. Meaning this process will always be running!
+also used for handling the secure attention sequence, (pressing CTRL + ALT + DEL). One reason this process is ideal to exploit
+is that it runs at startup, runs all the time, and runs before the user logs in. Meaning this process will always be running!
 
 To take advantage of winlogon.exe, we need to find the process ID of it. By taking a snapshot of all currently running processes
-and iterating through them while comparing the name to the process we want, we can easily retrieve the process idea of Winlogon.
+and iterating through them while comparing the name to the process we want, we can easily retrieve the process ID of Winlogon.
 The next process is extremely tedious and involves getting a process's security token. A security token is pretty much a piece
 of information identifying which permissions a process has.
 
@@ -213,7 +213,7 @@ Overall, there is no silver-bullet for ransomware, rootkits, or RATs. However, t
 1. Update software regularly 
    - One of the main methods of remaining safe is to keep your computer up-to-date. 
      This includes updating your operating system, software, and drivers.
-     While this is not totally convienant, this can prevent against malware that take advantage of known vulnerabilities in these
+     While this is not totally convenient, this can prevent against malware that take advantage of known vulnerabilities in these
      pieces of software, which can be detrimental to your computer or a network.
 2. Use a good antivirus program.
    - Although the idea of whether or not an anti-virus program can be useful is a controversial topic
