@@ -10,7 +10,7 @@
 
   <a href="#about">About</a>
   ·
-  <a href="https://provrb.github.io/Logicgate-Rootkit/">Write-up</a>
+  <a href="https://provrb.github.io/react/">Write-up</a>
   ·
   <a href="#what-it-does">Techniques</a>
   ·
@@ -44,7 +44,7 @@ I picked each technique in here because it taught me something specific, such as
 
 This was my first long-form technical write-up, and it is the best way into the project. It walks through the design, the problems I hit and how I worked them out in x64dbg, why each technique works, and how a user or a defender can spot and block each step.
 
-**[Read the full write-up here.](https://provrb.github.io/Logicgate-Rootkit/)**
+**[Read the full write-up here.](https://provrb.github.io/react/)**
 
 ## What it does
 
